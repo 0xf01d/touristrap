@@ -86,3 +86,18 @@ The test suite uses fake loopback Clerk/Venice servers and reports exact 100.0% 
 **Live compatibility is not yet verified.** Existing JS proxies report that Cloudflare may reject non-browser TLS fingerprints on `outerface.venice.ai`; correct headers alone may not be sufficient for Go's `net/http` client. This stdlib-only version does not impersonate a browser TLS stack or invoke external `curl`. Test with a disposable account/session before relying on it. If Cloudflare rejects Go's ClientHello, a browser-TLS transport would be required, which conflicts with the strict standard-library-only constraint.
 
 Venice's web endpoints are undocumented and can change. The implementation targets the protocol recorded on 2026-12-23 (`x-venice-middleface-version: 0.1.1128`).
+
+## Docker / GHCR
+
+The `docker` GitHub Actions workflow tests and builds `linux/amd64` and `linux/arm64` images. Pushes to `main` and version tags publish them to `ghcr.io/0xf01d/touristrap`; pull requests build without publishing. Manual dispatch publishes only when run from `main` or a `v*` tag.
+
+The proxy deliberately refuses non-loopback listeners. On Linux, use host networking and keep the session directory private:
+
+```sh
+docker run --rm --network host \
+  -e VENICE_PROXY_API_KEY='your-long-random-key' \
+  -v "$HOME/.config/touristrap:/home/nonroot/.config/touristrap" \
+  ghcr.io/0xf01d/touristrap:main
+```
+
+The mounted session file must be `0600` and its directory `0700`. The container needs write access to that directory for Clerk cookie/token rotation, so use a read-write mount owned by UID/GID 65532 when running the distroless nonroot image. Do not publish port 3456 to untrusted networks; the application itself rejects non-loopback bind addresses.

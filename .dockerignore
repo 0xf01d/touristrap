@@ -1,0 +1,11 @@
+Dockerfile
+.dockerignore
+.github/
+.git/
+.gitignore
+*.cover
+*.out
+*.test
+touristrap
+.session-*
+session.json
