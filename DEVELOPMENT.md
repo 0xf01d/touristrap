@@ -1,0 +1,27 @@
+# touristrap development notes
+
+- Module/artifact/config directory: touristrap; stdlib-only Go.
+- Original request: minimal secure Venice web proxy with OpenAI-compatible emulated tool calling.
+- Latest request: rename touristrap and target 100% statement coverage. Report exact `go tool cover -func` total; no exclusions or fabricated coverage.
+- Current tree: /opt/data/profiles/mistral5/cache/scratch/touristrap (renamed from venice-go-proxy).
+- Toolchain: /opt/data/profiles/mistral5/cache/scratch/go-toolchain/go/bin/go.
+- Coverage baseline before cleanup: 69.8%; after serial test merge and bug fixes: 95.1%.
+- Parallel shared-tree test workers were stopped because they caused inconsistent files; further coverage work is serial.
+- Confirmed bugs found by tests:
+  - strict JSON lost DisallowUnknownFields during final re-decode; flag now propagated through assignDecoded.
+  - SSE EOF did not dispatch final unterminated data line; done=true now dispatches blank line after consuming final line, preserving parse errors.
+- Go 1.27 crypto/rand.Read fatals on Reader errors instead of returning them; randomKey uses io.ReadFull(rand.Reader) so entropy errors are testable. Opaque IDs use rand.Text().
+- SaveSession CreateTemp already creates 0600; redundant Chmod removed.
+- A seccomp session_fault_test.go deadlocked and was deleted; do not reintroduce seccomp/unsafe fault harnesses.
+- Live Venice/Cloudflare compatibility remains unverified; no real credentials/account calls used.
+- Coverage achieved and independently verified: exact total (statements) 100.0%, zero uncovered blocks; race/vet/build pass. Binary SHA-256 af90d3c5102353c875e043f93d4ae586accbcbe9f5e51bf010032ea90a94c960 at verification time.
+- Final CLI/session injection added in main.go and security.go; deterministic tests in main_run_test.go, main_exit_test.go, session_ops_test.go.
+- Security review deleg_8342fc3f returned NO-SHIP with three blockers; all were fixed with regressions in review_regression_test.go:
+  - require response.completed; [DONE] alone no longer accepts truncated text/tool calls.
+  - configured UID requires exact active-session match; account mismatch fails closed without mutation.
+  - identity refresh merges only SessionID/UID and requests re-read current credentials, preserving rotated cookies.
+  - ensureIdentity accepts context; tool_choice none/auto/required/named is validated and enforced.
+  - SaveSession rejects existing parents not already 0700 instead of chmodding them; MkdirAll is injectable for deterministic errors.
+- Post-fix verification: exact total (statements) 100.0%; race/vet/build pass; binary SHA-256 ec0079aaaa12dd7def8d003b1c27ffdddf433a6fc41adef5cc645a644e32d077.
+- Focused re-review deleg_55edb185 verdict: SHIP from a code-security standpoint. All six prior findings independently probe-verified fixed; no new concrete blocker. Live Venice/Cloudflare compatibility remains untested.
+- Final delivery verification: exact total (statements) 100.0%; race/vet/build pass; go list -m all prints only touristrap; random-key CLI check passes; binary SHA-256 ec0079aaaa12dd7def8d003b1c27ffdddf433a6fc41adef5cc645a644e32d077.

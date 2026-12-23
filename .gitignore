@@ -1,0 +1,8 @@
+/touristrap
+*.cover
+coverage.out
+*.test
+*.out
+.github-*
+*_github_device.py
+.DS_Store
