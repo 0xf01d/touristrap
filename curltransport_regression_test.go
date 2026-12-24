@@ -22,7 +22,7 @@ func TestCurlTransportScrubsEnvironmentAndHardensCurlConfig(t *testing.T) {
 printf '%s\n' "$HOME" > "$CAP/home_during"
 printf '%s\n' "$CURL_HOME" > "$CAP/curl_home_during"
 stat -c '%a' "$HOME" > "$CAP/home_mode_during"
-find "$HOME" -mindepth 1 -maxdepth 1 -printf '%f\n' > "$CAP/home_entries_during"
+ls -A "$HOME" > "$CAP/home_entries_during"
 printf 'HTTP/1.1 204 No Content\r\n\r\n'`)
 	maliciousHome := t.TempDir()
 	if err := os.WriteFile(filepath.Join(maliciousHome, ".curlrc"), []byte("location\ninsecure\n"), 0o600); err != nil {
