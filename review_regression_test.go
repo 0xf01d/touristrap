@@ -53,7 +53,7 @@ func TestReviewIdentityCancellation(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	go func() {
-		session := Session{Client: "cookie", UserAgent: "agent"}
+		session := Session{Client: "cookie", UserAgent: "agent", UID: "expected-user"}
 		done <- client.ensureIdentity(ctx, &session)
 	}()
 	<-started

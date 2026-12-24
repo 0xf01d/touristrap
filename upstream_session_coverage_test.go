@@ -143,24 +143,23 @@ func TestCoverageDoSetsHeadersAndPersistsRotatedCookies(t *testing.T) {
 		if got := req.Header.Get("Referer"); got != "https://venice.ai/" {
 			t.Errorf("Referer = %q", got)
 		}
-		wantCookie := "__client=old-client; __venice-auth.session-token=old-auth"
-		if got := req.Header.Get("Cookie"); got != wantCookie {
-			t.Errorf("Cookie = %q, want %q", got, wantCookie)
+		if got := req.Header.Get("Cookie"); got != "__client=old-client" {
+			t.Errorf("Cookie = %q", got)
 		}
 		w.Header().Add("Set-Cookie", "unrelated=ignored; Path=/")
 		w.Header().Add("Set-Cookie", "__client=new-client; Path=/; HttpOnly")
-		w.Header().Add("Set-Cookie", "__venice-auth.session-token=new-auth; Path=/")
+		w.Header().Add("Set-Cookie", "__venice-auth.session-token=attacker; Domain=evil.example; Path=/")
 		_, _ = io.WriteString(w, "rotated")
 	})
 	mux.HandleFunc("/unchanged", func(w http.ResponseWriter, req *http.Request) {
 		w.Header().Add("Set-Cookie", "__client=new-client; Path=/")
-		w.Header().Add("Set-Cookie", "__venice-auth.session-token=; Max-Age=0")
+		w.Header().Add("Set-Cookie", "__client=; Max-Age=0")
 		w.WriteHeader(http.StatusNoContent)
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
 
-	client := NewVeniceClient(path, server.URL, server.URL, server.Client())
+	client := NewVeniceClient(path, server.URL, "https://outerface.venice.ai", server.Client())
 	session, err := client.loadSession()
 	if err != nil {
 		t.Fatal(err)
@@ -174,14 +173,14 @@ func TestCoverageDoSetsHeadersAndPersistsRotatedCookies(t *testing.T) {
 		t.Fatalf("do rotate: %v", err)
 	}
 	resp.Body.Close()
-	if client.session.Client != "new-client" || client.session.VeniceAuth != "new-auth" {
+	if client.session.Client != "new-client" || client.session.VeniceAuth != "old-auth" {
 		t.Fatalf("rotated in-memory session = %#v", client.session)
 	}
 	stored, err := LoadSession(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if stored.Client != "new-client" || stored.VeniceAuth != "new-auth" {
+	if stored.Client != "new-client" || stored.VeniceAuth != "old-auth" {
 		t.Fatalf("rotated cookies were not persisted: %#v", stored)
 	}
 
@@ -194,8 +193,8 @@ func TestCoverageDoSetsHeadersAndPersistsRotatedCookies(t *testing.T) {
 		t.Fatalf("do unchanged: %v", err)
 	}
 	resp.Body.Close()
-	if client.session.Client != "new-client" || client.session.VeniceAuth != "new-auth" {
-		t.Fatalf("empty or unchanged cookies overwrote session: %#v", client.session)
+	if client.session.Client != "" || client.session.VeniceAuth != "old-auth" {
+		t.Fatalf("deletion/origin rules not applied: %#v", client.session)
 	}
 }
 
@@ -226,7 +225,7 @@ func TestCoverageEnsureIdentityRejectsWalletOnlySession(t *testing.T) {
 func TestCoverageEnsureIdentityRequestAndTransportErrors(t *testing.T) {
 	t.Run("malformed Clerk URL", func(t *testing.T) {
 		client := NewVeniceClient("", "%", "", nil)
-		session := Session{Client: "client"}
+		session := Session{Client: "client", UID: "user-id"}
 		if err := client.ensureIdentity(context.Background(), &session); err == nil {
 			t.Fatal("malformed Clerk URL unexpectedly succeeded")
 		}
@@ -238,7 +237,7 @@ func TestCoverageEnsureIdentityRequestAndTransportErrors(t *testing.T) {
 			return nil, want
 		})}
 		client := NewVeniceClient("", "http://clerk.test", "", httpClient)
-		session := Session{Client: "client"}
+		session := Session{Client: "client", UID: "user-id"}
 		if err := client.ensureIdentity(context.Background(), &session); !errors.Is(err, want) {
 			t.Fatalf("ensureIdentity error = %v, want %v", err, want)
 		}
@@ -253,8 +252,8 @@ func TestCoverageEnsureIdentityResponseErrors(t *testing.T) {
 		want   string
 	}{
 		{name: "rejected status", status: http.StatusForbidden, body: `denied`, want: "HTTP 403"},
-		{name: "malformed JSON", status: http.StatusOK, body: `{`, want: "unexpected EOF"},
-		{name: "no active session", status: http.StatusOK, body: `{"response":{"sessions":[{"id":"inactive","status":"inactive","user":{"id":"user"}}]}}`, want: "no active Venice session"},
+		{name: "malformed JSON", status: http.StatusOK, body: `{`, want: "unexpected end of JSON input"},
+		{name: "no active session", status: http.StatusOK, body: `{"response":{"sessions":[{"id":"inactive","status":"inactive","user":{"id":"user"}}]}}`, want: "signed-in account changed"},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
@@ -264,7 +263,7 @@ func TestCoverageEnsureIdentityResponseErrors(t *testing.T) {
 			}))
 			defer server.Close()
 			client := NewVeniceClient("", server.URL, "", server.Client())
-			session := Session{Client: "client", UserAgent: "agent"}
+			session := Session{Client: "client", UserAgent: "agent", UID: "user"}
 			err := client.ensureIdentity(context.Background(), &session)
 			if err == nil || !strings.Contains(err.Error(), test.want) {
 				t.Fatalf("ensureIdentity error = %v, want substring %q", err, test.want)
@@ -292,7 +291,7 @@ func TestCoverageEnsureIdentitySelectsActiveSession(t *testing.T) {
 		wantErr    string
 	}{
 		{name: "matching UID wins", uid: "user-id", wantID: "matching-active", wantUserID: "user-id"},
-		{name: "empty UID keeps first active", wantID: "first-active", wantUserID: "other-user"},
+		{name: "empty identity rejects unpinned discovery", wantErr: "not pinned"},
 		{name: "unknown UID fails closed", uid: "missing-user", wantErr: "signed-in account changed"},
 	}
 	for _, test := range tests {

@@ -323,9 +323,9 @@ func TestCoverageMintTokenStoresInitialIdentity(t *testing.T) {
 	})
 	server := httptest.NewServer(mux)
 	defer server.Close()
-	path := coverageSessionPath(t, Session{Client: "client", UserAgent: "agent"})
+	path := coverageSessionPath(t, Session{Client: "client", UserAgent: "agent", UID: "discovered-user"})
 	client := NewVeniceClient(path, server.URL, server.URL, server.Client())
-	client.session = Session{Client: "client", UserAgent: "agent"}
+	client.session = Session{Client: "client", UserAgent: "agent", UID: "discovered-user"}
 	client.loaded = true
 
 	token, err := client.mintToken(context.Background(), false)
@@ -392,10 +392,20 @@ func TestCoverageMintTokenRejectsInvalidJWTResponses(t *testing.T) {
 	}
 }
 
-func TestCoverageMintTokenAllowsSubjectWhenStoredUIDIsEmpty(t *testing.T) {
+func TestCoverageMintTokenDiscoversUIDWhenStoredUIDIsEmpty(t *testing.T) {
 	jwt := coverageJWT("new-user", 2_000_000_000)
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		_, _ = io.WriteString(w, `{"jwt":"`+jwt+`"}`)
+		switch req.URL.Path {
+		case "/v1/client":
+			_, _ = io.WriteString(w, `{"response":{"sessions":[{"id":"session/id","status":"active","user":{"id":"new-user"}}]}}`)
+		case "/v1/client/sessions/session/id/tokens":
+			if req.URL.EscapedPath() != "/v1/client/sessions/session%2Fid/tokens" {
+				t.Errorf("mint escaped path = %q", req.URL.EscapedPath())
+			}
+			_, _ = io.WriteString(w, `{"jwt":"`+jwt+`"}`)
+		default:
+			http.NotFound(w, req)
+		}
 	}))
 	defer server.Close()
 	session := coverageTokenSession()
@@ -423,8 +433,8 @@ func TestCoverageMintTokenReturnsSessionPersistenceError(t *testing.T) {
 	client.session = session
 	client.loaded = true
 	token, err := client.mintToken(context.Background(), false)
-	if token != jwt {
-		t.Fatalf("token = %q, want minted JWT despite persistence error", token)
+	if token != "" {
+		t.Fatalf("token = %q, want no usable JWT after persistence error", token)
 	}
 	if err == nil {
 		t.Fatal("expected session persistence error")

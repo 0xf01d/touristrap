@@ -57,11 +57,11 @@ func TestParseCLIFlagsDefaultsAndPrintKey(t *testing.T) {
 	}
 
 	var output bytes.Buffer
-	opts, err = parseCLIFlags([]string{"-print-key", "-listen", "[::1]:0", "-api-key", "flag-key-123456", "-session", "session.json", "-clerk-base", "http://clerk.test", "-api-base", "http://api.test"}, "/home/test", "env-key-123456", &output)
+	opts, err = parseCLIFlags([]string{"-print-key", "-listen", "[::1]:0", "-api-key", "flag-key-123456", "-session", "session.json", "-clerk-base", "http://127.0.0.1:8081", "-api-base", "http://127.0.0.1:8082"}, "/home/test", "env-key-123456", &output)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !opts.printKey || opts.listen != "[::1]:0" || opts.apiKey != "flag-key-123456" || opts.sessionPath != "session.json" || opts.clerkBase != "http://clerk.test" || opts.apiBase != "http://api.test" {
+	if !opts.printKey || opts.listen != "[::1]:0" || opts.apiKey != "flag-key-123456" || opts.sessionPath != "session.json" || opts.clerkBase != "http://127.0.0.1:8081" || opts.apiBase != "http://127.0.0.1:8082" {
 		t.Fatalf("parsed options = %+v", opts)
 	}
 	key := strings.TrimSpace(output.String())
